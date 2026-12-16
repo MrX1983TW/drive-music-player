@@ -1183,16 +1183,48 @@ function displayArtist(t){const m=metaOf(t);return m?(m.a||m.aa||''):'';}
 function displayAlbum(t){const m=metaOf(t);return m?m.al||'':'';}
 function coverOf(t){return t?_covers.get(t.id)||null:null;}
 
+/* Cover → JPEG blob: URLs at ≤512 px and ≤256 px.
+   Short blob: URLs instead of long data: URLs: on Android Chrome the
+   lock-screen / notification kept showing the small default artwork
+   when given a ~100 KB data: URL, while the tiny default PNG worked.
+   Two sizes mirror the default set: Chrome picks 512 px on normal
+   phones and 256 px on low-end ones. */
+/* Draw + encode one size. OffscreenCanvas.convertToBlob encodes right away;
+   <canvas>.toBlob waits for browser idle time (slow with the screen off). */
+async function encodeJpeg(bmp,w,h){
+  if(typeof OffscreenCanvas!=='undefined'){
+    try{
+      const oc=new OffscreenCanvas(w,h);
+      oc.getContext('2d').drawImage(bmp,0,0,w,h);
+      return await oc.convertToBlob({type:'image/jpeg',quality:0.88});
+    }catch(_){/* fall back below */}
+  }
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  c.getContext('2d').drawImage(bmp,0,0,w,h);
+  return new Promise(r=>c.toBlob(r,'image/jpeg',0.88));
+}
 async function coverToImage(pic){
+  let bmp=null;const urls=[];
   try{
-    const bmp=await createImageBitmap(new Blob([pic.data],{type:pic.mime||'image/jpeg'}));
-    const sc=Math.min(1,512/Math.max(bmp.width,bmp.height));
-    const w=Math.max(1,Math.round(bmp.width*sc)),h=Math.max(1,Math.round(bmp.height*sc));
-    const c=document.createElement('canvas');c.width=w;c.height=h;
-    c.getContext('2d').drawImage(bmp,0,0,w,h);
-    if(bmp.close)bmp.close();
-    return {url:c.toDataURL('image/jpeg',0.88),sizes:w+'x'+h};
-  }catch(_){return null;}
+    bmp=await createImageBitmap(new Blob([pic.data],{type:pic.mime||'image/jpeg'}));
+    const art=[];
+    for(const max of [512,256]){
+      const sc=Math.min(1,max/Math.max(bmp.width,bmp.height));
+      const w=Math.max(1,Math.round(bmp.width*sc)),h=Math.max(1,Math.round(bmp.height*sc));
+      if(art.length&&art[art.length-1].sizes===w+'x'+h)break; // small source: one size is enough
+      const blob=await encodeJpeg(bmp,w,h);
+      if(!blob)break;
+      const src=URL.createObjectURL(blob);urls.push(src);
+      art.push({src,sizes:w+'x'+h,type:'image/jpeg'});
+    }
+    if(!art.length)return null;
+    return {url:art[0].src,art,revoke:()=>urls.forEach(u=>URL.revokeObjectURL(u))};
+  }catch(_){
+    urls.forEach(u=>URL.revokeObjectURL(u));
+    return null;
+  }finally{
+    if(bmp&&bmp.close)bmp.close();
+  }
 }
 
 /* Parse tags from a downloaded blob once per track (best-effort) */
@@ -1207,8 +1239,16 @@ function loadTrackMeta(t,blob){
     _metaText[t.id]={s:t.size||'',t:r.title||'',a:r.artist||'',al:r.album||'',aa:r.albumArtist||'',c:cover?1:0};
     saveMetaText();
     if(cover){
+      const old=_covers.get(t.id);
+      if(old&&old!==cover)old.revoke();
       _covers.delete(t.id);_covers.set(t.id,cover);
-      while(_covers.size>60)_covers.delete(_covers.keys().next().value);
+      // Keep the newest 60 covers; never drop the one on screen / lock screen
+      const curId=allTracks[currentIdx]&&allTracks[currentIdx].id;
+      for(const id of _covers.keys()){
+        if(_covers.size<=60)break;
+        if(id===curId||id===t.id)continue;
+        _covers.get(id).revoke();_covers.delete(id);
+      }
     }
     refreshTrackRow(t);
   })().catch(e=>console.warn('[TAGS]',e)).finally(()=>_metaPending.delete(t.id));
@@ -1271,7 +1311,7 @@ function buildMediaMetadata(track){
     title:displayTitle(track),
     artist:displayArtist(track)||'Drive Music',
     album:displayAlbum(track)||currentFolderName||'Google Drive',
-    artwork:cover?[{src:cover.url,sizes:cover.sizes,type:'image/jpeg'}]:ARTWORK
+    artwork:cover?cover.art:ARTWORK
   });
 }
 function updateMediaSession(track){
