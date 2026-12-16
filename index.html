@@ -414,8 +414,9 @@ input[type="range"]#vol-bar:hover::-webkit-slider-thumb{background:var(--cream);
 
 }/* end @media mobile */
 
-/* Hide mobile elements on desktop */
-#mob-library,.mob-nav,.mini-player,.mob-user-menu,.swipe-hint{display:none;}
+/* Hide mobile elements on desktop (.swipe-hint is hidden via opacity on
+   mobile and by the !important rule below on desktop) */
+#mob-library,.mob-nav,.mini-player,.mob-user-menu{display:none;}
 @media(min-width:641px){
   #mob-library,.mob-nav,.mini-player,.mob-user-menu,.swipe-hint{display:none!important;}
 }
@@ -835,13 +836,17 @@ function handleBackgroundEnd(){
 function startEndDetection(){
   stopEndDetection();
   _endAlreadyHandled=false;
-  // Tier 1: 1-second polling — checks currentTime vs duration
+  // Tier 1: 1-second polling. Advances only when the track really ended,
+  // or is stuck in its last 1.5 s without 'ended' firing (position not
+  // moving between two polls) — so song endings are no longer cut short.
+  let lastPos=-1;
   _endCheckTimer=setInterval(()=>{
     if(_isSwitchingTrack||!audio.duration||!isFinite(audio.duration))return;
-    if(audio.paused&&!audio.ended)return; // user paused
-    if(audio.ended||audio.currentTime>=audio.duration-0.5){
-      handleBackgroundEnd();
-    }
+    if(audio.ended){handleBackgroundEnd();return;}
+    if(audio.paused)return; // user paused
+    const nearEnd=audio.currentTime>=audio.duration-1.5;
+    if(nearEnd&&audio.currentTime===lastPos)handleBackgroundEnd();
+    lastPos=audio.currentTime;
   },1000);
   // Tier 2: scheduled timeout — fires at predicted end time
   scheduleEndTimeout();
@@ -1019,18 +1024,65 @@ function saveClientId(){
   initAuth();
 }
 function resetClientId(){localStorage.removeItem('drivemusic_cid');location.reload();}
+/* ── Auth ──────────────────────────────────────────────────────────
+   One callback for every token response. The first one enters the
+   app; later ones (hourly renewals) only swap the token, so the
+   library, search filter, prefetch and volume are left alone.
+   Renewal needs a GIS popup, which browsers block without a tap
+   (screen off, auto-advance). error_callback + a timeout make sure
+   callers waiting on a token are always rejected instead of hanging;
+   the banner then lets the user renew with one tap. */
+let _appStarted=false;
+let _tokenWaiters=[];        // pending refreshTokenIfNeeded() callers
+let _tokenReqInFlight=false;
+let _tokenTimers=[];
+let _pendingAuthIdx=-1;      // track to resume once renewal succeeds
+
 function initAuth(){
-  tokenClient=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPES,callback:onToken});
+  tokenClient=google.accounts.oauth2.initTokenClient({
+    client_id:CLIENT_ID,scope:SCOPES,
+    callback:onToken,
+    error_callback:onTokenError
+  });
 }
+function authError(msg){const e=new Error(msg);e.isAuth=true;return e;}
+function settleTokenWaiters(err){
+  const ws=_tokenWaiters;_tokenWaiters=[];_tokenReqInFlight=false;
+  ws.forEach(w=>err?w.reject(err):w.resolve());
+}
+function showAuthWarn(msg){
+  const el=document.getElementById('token-warn');
+  el.textContent=msg||'⚠ 登入已過期，點擊重新登入';
+  el.style.display='block';
+}
+function hideAuthWarn(){document.getElementById('token-warn').style.display='none';}
 function onToken(resp){
-  if(resp.error){showToast('登入失敗：'+resp.error);return;}
+  if(resp.error){
+    const err=authError('登入失敗：'+resp.error);
+    settleTokenWaiters(err);
+    if(_appStarted)showAuthWarn();else showToast(err.message);
+    return;
+  }
   accessToken=resp.access_token;
   tokenExpiry=Date.now()+(resp.expires_in-120)*1000;
+  hideAuthWarn();
+  scheduleTokenRefresh(resp.expires_in);
+  settleTokenWaiters(null);
+  if(!_appStarted){enterApp();return;}
+  if(_pendingAuthIdx>=0){const i=_pendingAuthIdx;_pendingAuthIdx=-1;playTrack(i);}
+}
+function onTokenError(err){
+  // popup blocked, closed, or failed: never leave callers waiting
+  const e=authError('登入視窗無法開啟（'+((err&&err.type)||'unknown')+'）');
+  settleTokenWaiters(e);
+  if(_appStarted)showAuthWarn();else showToast(e.message);
+}
+function enterApp(){
+  _appStarted=true;
   document.getElementById('login-screen').style.display='none';
   document.getElementById('setup-screen').style.display='none';
   document.getElementById('app').style.display='flex';
-  audio.volume=0.8;
-  scheduleTokenRefresh(resp.expires_in);
+  audio.volume=document.getElementById('vol-bar').value/100;
   ['folder-display','mob-folder-display'].forEach(id=>{
     const el=document.getElementById(id);if(el)el.textContent=currentFolderName;
   });
@@ -1056,6 +1108,11 @@ function signOut(){
   if(accessToken)google.accounts.oauth2.revoke(accessToken,()=>{});
   accessToken=null;allTracks=[];currentIdx=-1;
   _isSwitchingTrack=false;
+  _appStarted=false;_pendingAuthIdx=-1;_failCount=0;
+  cancelPendingSkip();
+  _tokenTimers.forEach(clearTimeout);_tokenTimers=[];
+  settleTokenWaiters(authError('已登出'));
+  hideAuthWarn();
   stopMediaSessionKeepalive();
   stopSwitchKeepalive();
   stopEndDetection();
@@ -1067,13 +1124,18 @@ function signOut(){
   closeUserMenu();
 }
 function scheduleTokenRefresh(expiresIn){
-  const ms=(expiresIn-300)*1000;
-  setTimeout(()=>document.getElementById('token-warn').style.display='block',ms);
-  setTimeout(silentRefresh,ms+60000);
+  _tokenTimers.forEach(clearTimeout); // replace, don't stack, old timers
+  const ms=Math.max(0,(expiresIn-300)*1000);
+  _tokenTimers=[
+    setTimeout(()=>showAuthWarn('⚠ 登入即將到期，點擊重新整理'),ms),
+    // may be popup-blocked without a tap; then the banner stays up
+    setTimeout(()=>refreshTokenIfNeeded(true).catch(()=>{}),ms+60000)
+  ];
 }
-function silentRefresh(){
-  if(tokenClient)tokenClient.requestAccessToken({prompt:''});
-  document.getElementById('token-warn').style.display='none';
+function silentRefresh(){ // banner tap = user gesture, so the popup is allowed
+  if(!tokenClient)return;
+  _tokenReqInFlight=true;
+  tokenClient.requestAccessToken({prompt:''});
 }
 async function fetchUserInfo(){
   try{
@@ -1135,7 +1197,10 @@ async function loadFiles(){
   try{
     const mq=AUDIO_MIMES.map(m=>`mimeType='${m}'`).join(' or ');
     let q=`(${mq}) and trashed=false`;
-    if(currentFolderId)q+=` and '${currentFolderId}' in parents`;
+    if(currentFolderId){
+      const fid=currentFolderId.replace(/\\/g,'\\\\').replace(/'/g,"\\'"); // Drive query escaping
+      q+=` and '${fid}' in parents`;
+    }
     let files=[],pageToken=null;
     do{
       const p=new URLSearchParams({q,pageSize:'1000',orderBy:'name',fields:'nextPageToken,files(id,name,mimeType,size,thumbnailLink)'});
@@ -1144,22 +1209,28 @@ async function loadFiles(){
       files=files.concat(data.files||[]);
       pageToken=data.nextPageToken;
     }while(pageToken);
+    // Keep pointing at the playing track even if the list order changed
+    const curId=(currentIdx>=0&&allTracks[currentIdx])?allTracks[currentIdx].id:null;
     allTracks=files;applyTrackOrder();visibleTracks=allTracks;
+    currentIdx=curId?allTracks.findIndex(t=>t.id===curId):-1;
     clearPrefetch();_nextShuffleIdx=-1; // indices changed → drop stale prefetch
     if(!files.length){
       const msg='<div class="list-state">🎵<br><br>找不到音樂檔案<br><small>支援：MP3、FLAC、WAV、OGG、M4A、AAC</small></div>';
       ['track-list','mob-track-list'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=msg;});
     }else{
-      renderList(allTracks);
+      const q=document.getElementById('search-input').value;
+      if(q)filterTracks(q,'desktop');else renderList(allTracks); // keep active search
       showToast(`找到 ${allTracks.length} 首歌曲`);
     }
   }catch(e){
-    const msg=`<div class="list-state" style="color:#b03030">載入失敗<br><small>${e.message}</small><br><br><button onclick="loadFiles()" style="color:var(--gold);background:none;border:none;cursor:pointer;font-size:.8rem">重試</button></div>`;
+    const msg=`<div class="list-state" style="color:#b03030">載入失敗<br><small>${esc(e.message)}</small><br><br><button onclick="loadFiles()" style="color:var(--gold);background:none;border:none;cursor:pointer;font-size:.8rem">重試</button></div>`;
     ['track-list','mob-track-list'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=msg;});
   }
 }
 async function apiFetch(url){
+  await refreshTokenIfNeeded(); // e.g. "重新整理" tapped after the token expired
   const r=await fetch(url,{headers:{Authorization:`Bearer ${accessToken}`}});
+  if(r.status===401){showAuthWarn();throw authError('API 401（登入已過期）');}
   if(!r.ok)throw new Error('API '+r.status);
   return r.json();
 }
@@ -1168,8 +1239,9 @@ async function apiFetch(url){
 function renderList(tracks){
   visibleTracks=tracks;
   const LONG=18; // chars threshold for marquee
+  const pos=new Map(allTracks.map((t,i)=>[t,i])); // O(1) lookup, large libraries
   const makeHtml=(tracks)=>tracks.map(t=>{
-    const gi=allTracks.indexOf(t);
+    const gi=pos.get(t);
     const active=gi===currentIdx;
     const name=t.name.replace(/\.[^.]+$/,'');
     const ext=t.name.split('.').pop();
@@ -1177,7 +1249,8 @@ function renderList(tracks){
     const nameHtml=isLong
       ? `<div class="t-name t-mq"><span class="t-mq-inner">${esc(name)}&nbsp;&nbsp;·&nbsp;&nbsp;${esc(name)}</span></div>`
       : `<div class="t-name">${esc(name)}</div>`;
-    return `<div class="track-item${active?' active':''}" id="ti-${gi}" onclick="playTrack(${gi})">
+    // data-gi (not id): desktop and mobile lists render the same rows
+    return `<div class="track-item${active?' active':''}" data-gi="${gi}" onclick="playTrack(${gi})">
       <div class="drag-handle" title="拖曳排序" onclick="event.stopPropagation()">⠿</div>
       <div class="t-num">${active?'<div class="eq-anim"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>':(gi+1)}</div>
       <div class="t-info">
@@ -1222,7 +1295,9 @@ function renderFolderList(folders){
   const makeHtml=(folders)=>folders.length
     ?folders.map(f=>{
       const active=f.id===currentFolderId?' active':'';
-      return `<button class="fp-item${active}" onclick="selectFolder('${esc(f.id)}','${esc(f.name)}')"><span class="fp-ico">📁</span>${esc(f.name)}</button>`;
+      // id/name go through data-* attributes: a ' in a folder name would
+      // otherwise end the JS string inside onclick and break the button
+      return `<button class="fp-item${active}" data-fid="${esc(f.id)}" data-fname="${esc(f.name)}" onclick="selectFolder(this.dataset.fid,this.dataset.fname)"><span class="fp-ico">📁</span>${esc(f.name)}</button>`;
     }).join('')
     :'<div class="fp-empty">沒有資料夾</div>';
   const html=makeHtml(folders);
@@ -1275,21 +1350,24 @@ function filterFolderList(q){
 function filterFolderListMob(q){filterFolderList(q);}
 
 /* ── Token refresh helper (Promise-based) ── */
-function refreshTokenIfNeeded(){
+function refreshTokenIfNeeded(force){
   // If token still has more than 3 min left, no need to refresh
-  if(accessToken && Date.now() < tokenExpiry - 180000) return Promise.resolve();
+  if(!force && accessToken && Date.now() < tokenExpiry - 180000) return Promise.resolve();
+  if(!tokenClient) return Promise.reject(authError('尚未登入'));
   return new Promise((resolve, reject)=>{
-    if(!tokenClient){reject(new Error('no tokenClient'));return;}
-    const orig = tokenClient.callback;
-    tokenClient.callback = (resp)=>{
-      tokenClient.callback = orig; // restore
-      if(resp.error){reject(new Error(resp.error));return;}
-      accessToken  = resp.access_token;
-      tokenExpiry  = Date.now() + (resp.expires_in - 120) * 1000;
-      document.getElementById('token-warn').style.display='none';
-      resolve();
-    };
-    tokenClient.requestAccessToken({prompt:''});
+    const w={resolve,reject};
+    _tokenWaiters.push(w);
+    // Safety net: some browsers block the popup without calling back at all
+    setTimeout(()=>{
+      const i=_tokenWaiters.indexOf(w);
+      if(i<0)return; // already settled
+      _tokenWaiters.splice(i,1);
+      if(!_tokenWaiters.length)_tokenReqInFlight=false;
+      reject(authError('登入更新逾時'));
+      if(_appStarted)showAuthWarn();
+    },30000);
+    // Called synchronously, so a click that leads here still counts as a tap
+    if(!_tokenReqInFlight){_tokenReqInFlight=true;tokenClient.requestAccessToken({prompt:''});}
   });
 }
 
@@ -1305,15 +1383,16 @@ async function fetchAudioWithRetry(fileId){
 
   let resp = await tryFetch();
 
-  // 401 → refresh token → retry once
+  // 401 → force a token refresh → retry once
   if(resp.status === 401){
     showToast('Token 已過期，正在重新登入…');
     try{
-      await refreshTokenIfNeeded();
+      await refreshTokenIfNeeded(true);
     }catch(e){
-      throw new Error('Token 刷新失敗，請重新登入');
+      throw authError('Token 刷新失敗，請重新登入');
     }
     resp = await tryFetch();
+    if(resp.status === 401) throw authError('登入已失效，請重新登入');
   }
 
   if(!resp.ok) throw new Error('HTTP ' + resp.status);
@@ -1380,9 +1459,31 @@ audio.addEventListener('timeupdate',()=>{
 
 audio.addEventListener('error',()=>{
   if(!audio.src||audio.src===window.location.href)return;
-  showToast('播放錯誤，切換下一首…');
-  setTimeout(nextTrack,1500);
+  if(_isSwitchingTrack)return; // playTrack's catch handles failures during a switch
+  onTrackFailed('播放錯誤');
 });
+
+/* ── Failure handling: skip once per failure, stop after a streak ── */
+const MAX_CONSECUTIVE_FAILS=3;
+let _failCount=0;     // consecutive tracks that failed to play
+let _skipTimer=null;  // pending auto-skip after a failure
+function onTrackFailed(msg){
+  if(_skipTimer)return; // this failure already scheduled a skip
+  _failCount++;
+  setPlaying(false);
+  const limit=Math.min(MAX_CONSECUTIVE_FAILS,allTracks.length);
+  if(_failCount>=limit){
+    _failCount=0;
+    if('mediaSession' in navigator)navigator.mediaSession.playbackState='paused';
+    showToast(`連續 ${limit} 首無法播放，已停止。請檢查網路後再試`);
+    return;
+  }
+  showToast(msg+'，切換下一首…');
+  _skipTimer=setTimeout(()=>{_skipTimer=null;nextTrack();},1500);
+}
+function cancelPendingSkip(){
+  if(_skipTimer){clearTimeout(_skipTimer);_skipTimer=null;}
+}
 
 /* ── Seek bar ── */
 function seekAudio(v){
@@ -1402,12 +1503,11 @@ function seekAudio(v){
 /* ── Page lifecycle: re-assert session; catch missed 'ended' on resume ── */
 function onPageResume(){
   console.log('[RESUME] page resumed, ended='+audio.ended+' time='+audio.currentTime+' dur='+audio.duration);
-  if(!_isSwitchingTrack){
-    // Check if track ended or is very close to ending (within 1.5s)
-    if(audio.ended||(audio.duration&&isFinite(audio.duration)&&audio.currentTime>=audio.duration-1.5)){
-      handleBackgroundEnd();
-      return;
-    }
+  // Track finished while the page was frozen → advance now. (A track that
+  // is merely close to its end keeps playing; the end timers handle it.)
+  if(!_isSwitchingTrack&&audio.ended){
+    handleBackgroundEnd();
+    return;
   }
   if(!audio.paused&&currentIdx>=0&&allTracks[currentIdx]){
     updateMediaSession(allTracks[currentIdx]);
@@ -1429,6 +1529,8 @@ async function playTrack(idx){
   if(idx<0||idx>=allTracks.length)return;
 
   const reqId=++playReqId;
+  cancelPendingSkip();   // a newer request replaces any queued auto-skip
+  _pendingAuthIdx=-1;
   currentIdx=idx;
   const t=allTracks[idx];
   const name=t.name.replace(/\.[^.]+$/,'');
@@ -1464,11 +1566,11 @@ async function playTrack(idx){
   const mf=document.getElementById('mini-folder');
   if(mf)mf.textContent=currentFolderName;
   document.getElementById('vinyl-label').innerHTML=t.thumbnailLink
-    ?`<img src="${t.thumbnailLink}" alt="">`
+    ?`<img src="${esc(t.thumbnailLink)}" alt="">`
     :'<span class="vinyl-label-icon">♪</span>';
   renderList(visibleTracks);
   setTimeout(()=>{
-    document.querySelectorAll(`#ti-${idx}`).forEach(el=>
+    document.querySelectorAll(`.track-item[data-gi="${idx}"]`).forEach(el=>
       el.scrollIntoView({behavior:'smooth',block:'nearest'})
     );
   },50);
@@ -1519,14 +1621,30 @@ async function playTrack(idx){
     await audio.play(); // play event fires → startMediaSessionKeepalive + acquirePlaybackLock
     stopSwitchKeepalive();
     _isSwitchingTrack=false;
+    _failCount=0;          // a track played → reset the failure streak
     updateMediaSession(t); // final assert now that duration is known
     prefetchNext();        // warm the next track for instant background advance
   }catch(e){
     bail();
     if(reqId!==playReqId)return; // stale error — ignore
     console.error('playTrack error:',e);
-    showToast('載入失敗：'+e.message);
-    setTimeout(nextTrack,2000);
+    if(e&&e.isAuth){
+      // Login expired and could not be renewed without the user: wait for
+      // them to tap the banner, then resume this track (see onToken).
+      _pendingAuthIdx=idx;
+      setPlaying(false);
+      if('mediaSession' in navigator)navigator.mediaSession.playbackState='paused';
+      showAuthWarn();
+      showToast('登入已過期，請點上方提示重新登入');
+      return;
+    }
+    if(e&&e.name==='NotAllowedError'){
+      // Browser blocked autoplay; the track is loaded, one tap plays it.
+      setPlaying(false);
+      showToast('請按播放鍵繼續');
+      return;
+    }
+    onTrackFailed('載入失敗：'+e.message);
   }
 }
 
@@ -1582,6 +1700,7 @@ function initDragSort(){
 }
 
 function onDragDown(e){
+  if(_drag)return; // one drag at a time (ignore a second finger)
   if(!e.target.closest('.drag-handle'))return;
   const item=e.target.closest('.track-item');
   if(!item)return;
@@ -1598,10 +1717,13 @@ function onDragDown(e){
   document.body.appendChild(ghost);
   item.classList.add('sort-src');
 
-  _drag={item,ghost,container,offsetY,srcId:item.id};
+  _drag={item,ghost,container,offsetY,srcIdx:parseInt(item.dataset.gi,10)};
 
   document.addEventListener('pointermove',onDragMove,{passive:false});
-  document.addEventListener('pointerup',onDragUp,{once:true});
+  document.addEventListener('pointerup',onDragUp);
+  // The OS can take the pointer away (call, gesture); without this the
+  // ghost row stayed stuck on screen
+  document.addEventListener('pointercancel',onDragCancel);
 }
 
 let _scrollRAF=null;
@@ -1644,12 +1766,14 @@ function onDragMove(e){
   }
 }
 
-function onDragUp(e){
-  if(!_drag)return;
+/* Tear down a drag; returns where it was dropped (or null) */
+function finishDrag(){
   stopAutoScroll();
-  const {item,ghost,container,srcId}=_drag;
-  _drag=null;
   document.removeEventListener('pointermove',onDragMove);
+  document.removeEventListener('pointerup',onDragUp);
+  document.removeEventListener('pointercancel',onDragCancel);
+  const {item,ghost,container,srcIdx}=_drag;
+  _drag=null;
 
   ghost.remove();
   item.classList.remove('sort-src');
@@ -1657,19 +1781,22 @@ function onDragUp(e){
   const overTop=container.querySelector('.sort-over-top');
   const overBot=container.querySelector('.sort-over-bottom');
   const overEl=overTop||overBot;
-  const insertBefore=!!overTop; // true = insert before, false = insert after
   container.querySelectorAll('.sort-over-top,.sort-over-bottom').forEach(el=>{
     el.classList.remove('sort-over-top','sort-over-bottom');
   });
+  if(!overEl)return null; // dropped on same spot or outside list
+  return {srcIdx,destIdx:parseInt(overEl.dataset.gi,10),insertBefore:!!overTop};
+}
 
-  if(!overEl)return; // dropped on same spot or outside list
-  const srcIdx=parseInt(srcId.replace('ti-',''));
-  const destIdx=parseInt(overEl.id.replace('ti-',''));
-  if(srcIdx===destIdx)return;
+function onDragUp(){
+  if(!_drag)return;
+  const drop=finishDrag();
+  if(!drop||drop.srcIdx===drop.destIdx)return;
+  reorderTracks(drop.srcIdx,drop.destIdx,drop.insertBefore);
+}
 
-  // Calculate actual insertion index in allTracks
-  const finalIdx=insertBefore?destIdx:(destIdx+1>srcIdx?destIdx:destIdx);
-  reorderTracks(srcIdx,insertBefore?destIdx:destIdx,insertBefore);
+function onDragCancel(){
+  if(_drag)finishDrag(); // clean up, keep the original order
 }
 
 function reorderTracks(srcIdx,destIdx,insertBefore){
@@ -1730,7 +1857,11 @@ document.getElementById('player-main').addEventListener('touchend',e=>{
 
 /* ── Keyboard shortcuts ── */
 document.addEventListener('keydown',e=>{
-  if(e.target.tagName==='INPUT')return;
+  // Text fields keep all keys. Sliders (seek/volume) keep their own arrow
+  // keys but still let Space / N / P control playback after being clicked.
+  const isRange=e.target.tagName==='INPUT'&&e.target.type==='range';
+  if(e.target.tagName==='INPUT'&&!isRange)return;
+  if(isRange&&e.code.startsWith('Arrow'))return;
   switch(e.code){
     case 'Space':      e.preventDefault();togglePlay();break;
     case 'ArrowRight': audio.currentTime=Math.min(audio.currentTime+10,audio.duration||0);break;
