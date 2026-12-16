@@ -1166,9 +1166,10 @@ const TagReader=(()=>{
 /* ── Track metadata cache ─────────────────────────────────────────
    Text (title/artist/album) is kept in localStorage per Drive file,
    so the list shows tag titles for any song played before. Covers
-   are resized to ≤512 px JPEG data URLs (usable by the lock screen)
+   are resized to ≤512 px JPEG blob: URLs (usable by the lock screen)
    and kept in memory for the most recent 60 tracks. */
 const META_KEY='drivemusic_meta';
+const META_VER=2;
 const _metaText=(()=>{try{return JSON.parse(localStorage.getItem(META_KEY)||'{}')||{};}catch(_){return {};}})();
 const _covers=new Map();      // file id → {url,sizes}
 const _metaPending=new Map(); // file id → Promise
@@ -1203,25 +1204,43 @@ async function encodeJpeg(bmp,w,h){
   c.getContext('2d').drawImage(bmp,0,0,w,h);
   return new Promise(r=>c.toBlob(r,'image/jpeg',0.88));
 }
+/* Real image type from the bytes (tags often say "image/jpg", "jpeg"…) */
+function sniffImageType(d,fallback){
+  if(d[0]===0xFF&&d[1]===0xD8)return 'image/jpeg';
+  if(d[0]===0x89&&d[1]===0x50&&d[2]===0x4E&&d[3]===0x47)return 'image/png';
+  if(d[0]===0x47&&d[1]===0x49&&d[2]===0x46)return 'image/gif';
+  if(d[0]===0x52&&d[1]===0x49&&d[2]===0x46&&d[3]===0x46&&d[8]===0x57&&d[9]===0x45)return 'image/webp';
+  if(d[0]===0x42&&d[1]===0x4D)return 'image/bmp';
+  return /^image\/(jpeg|png|gif|webp|bmp)$/.test(fallback||'')?fallback:'image/jpeg';
+}
 async function coverToImage(pic){
+  if(!pic||!pic.data||!pic.data.length)return null;
+  const type=sniffImageType(pic.data,pic.mime);
+  const raw=new Blob([pic.data],{type});
   let bmp=null;const urls=[];
+  const pack=art=>({url:art[0].src,art,revoke:()=>urls.forEach(u=>URL.revokeObjectURL(u))});
   try{
-    bmp=await createImageBitmap(new Blob([pic.data],{type:pic.mime||'image/jpeg'}));
+    bmp=await createImageBitmap(raw);
     const art=[];
     for(const max of [512,256]){
       const sc=Math.min(1,max/Math.max(bmp.width,bmp.height));
       const w=Math.max(1,Math.round(bmp.width*sc)),h=Math.max(1,Math.round(bmp.height*sc));
       if(art.length&&art[art.length-1].sizes===w+'x'+h)break; // small source: one size is enough
-      const blob=await encodeJpeg(bmp,w,h);
-      if(!blob)break;
+      let blob=null;
+      try{blob=await encodeJpeg(bmp,w,h);}catch(_){}
+      if(!blob||!blob.size)break;
       const src=URL.createObjectURL(blob);urls.push(src);
       art.push({src,sizes:w+'x'+h,type:'image/jpeg'});
     }
-    if(!art.length)return null;
-    return {url:art[0].src,art,revoke:()=>urls.forEach(u=>URL.revokeObjectURL(u))};
+    if(art.length)return pack(art);
+    // Resizing failed (can happen with the screen off): use the picture as-is
+    const src=URL.createObjectURL(raw);urls.push(src);
+    return pack([{src,sizes:bmp.width+'x'+bmp.height,type}]);
   }catch(_){
-    urls.forEach(u=>URL.revokeObjectURL(u));
-    return null;
+    // Could not even decode it here; Chrome's own image loader may still manage
+    urls.forEach(u=>URL.revokeObjectURL(u));urls.length=0;
+    const src=URL.createObjectURL(raw);urls.push(src);
+    return pack([{src,type}]);
   }finally{
     if(bmp&&bmp.close)bmp.close();
   }
@@ -1232,11 +1251,14 @@ function loadTrackMeta(t,blob){
   if(!t||!blob)return Promise.resolve();
   if(_metaPending.has(t.id))return _metaPending.get(t.id);
   const m=metaOf(t);
-  if(m&&(!m.c||_covers.has(t.id)))return Promise.resolve(); // nothing new to learn
+  // v:2 entries record whether the FILE has a picture (c), not whether
+  // converting it worked: older entries could say c:0 after one failed
+  // conversion (e.g. screen off) and then the cover was never tried again.
+  if(m&&m.v===META_VER&&(!m.c||_covers.has(t.id)))return Promise.resolve(); // nothing new to learn
   const p=(async()=>{
     const r=await TagReader.read(blob);
     const cover=r.picture?await coverToImage(r.picture):null;
-    _metaText[t.id]={s:t.size||'',t:r.title||'',a:r.artist||'',al:r.album||'',aa:r.albumArtist||'',c:cover?1:0};
+    _metaText[t.id]={v:META_VER,s:t.size||'',t:r.title||'',a:r.artist||'',al:r.album||'',aa:r.albumArtist||'',c:r.picture?1:0};
     saveMetaText();
     if(cover){
       const old=_covers.get(t.id);
@@ -1305,13 +1327,27 @@ function registerMediaSessionHandlers(){
   try{navigator.mediaSession.setActionHandler('seekto',(d)=>{audio.currentTime=d.seekTime;});}catch(_){}
 }
 /* Lock-screen / notification info: embedded tags first, then fallbacks */
-function buildMediaMetadata(track){
+/* Drive's thumbnail of the file (Drive builds it from the embedded art),
+   asked for at 512 px; the page shows the same picture when the
+   embedded cover could not be read. */
+function driveThumb(t,px){
+  const u=t&&t.thumbnailLink;
+  if(!u)return '';
+  return /=s\d+$/.test(u)?u.replace(/=s\d+$/,'=s'+px):u;
+}
+function lockScreenArtwork(track){
   const cover=coverOf(track);
+  if(cover)return cover.art;
+  const th=driveThumb(track,512);
+  if(th)return [{src:th,sizes:'512x512'}];
+  return ARTWORK;
+}
+function buildMediaMetadata(track){
   return new MediaMetadata({
     title:displayTitle(track),
     artist:displayArtist(track)||'Drive Music',
     album:displayAlbum(track)||currentFolderName||'Google Drive',
-    artwork:cover?cover.art:ARTWORK
+    artwork:lockScreenArtwork(track)
   });
 }
 function updateMediaSession(track){
@@ -2250,6 +2286,23 @@ function applyNowPlaying(t){
     md.classList.toggle('has-cover',!!cover);
   }
 }
+
+/* Tap the big cover: say where the picture (and the lock-screen one) comes from */
+document.getElementById('cover-art').addEventListener('click',()=>{
+  const t=allTracks[currentIdx];
+  if(!t)return;
+  const cover=coverOf(t),m=metaOf(t);
+  let msg;
+  if(cover){
+    const s=cover.art[0].sizes;
+    msg='封面來源：音樂檔內嵌'+(s?`（${s.replace('x','×')}）`:'');
+  }else if(t.thumbnailLink){
+    msg='封面來源：雲端硬碟縮圖'+(m&&m.c?'（內嵌封面讀取失敗）':m?'（音樂檔沒有內嵌封面）':'（尚未讀取音樂檔）');
+  }else{
+    msg=m&&m.c?'內嵌封面讀取失敗，顯示預設圖':'沒有封面，顯示預設圖';
+  }
+  showToast(msg);
+});
 
 /* Tags for a track just arrived: update its rows, and the player if it's playing */
 function refreshTrackRow(t){
