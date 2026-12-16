@@ -151,15 +151,24 @@ body{
 .player-main{flex:1;display:flex;align-items:center;justify-content:center;padding:40px 30px;position:relative;overflow:hidden;}
 .player-main::before{content:'';position:absolute;width:600px;height:600px;border-radius:50%;background:radial-gradient(circle,rgba(139,107,44,.06) 0%,transparent 68%);pointer-events:none;}
 .now-playing{display:flex;flex-direction:column;align-items:center;gap:24px;width:100%;max-width:360px;}
-.vinyl-wrap{position:relative;width:220px;height:220px;}
-.vinyl-disc{width:220px;height:220px;border-radius:50%;background:repeating-conic-gradient(from 0deg,#2c2824 0deg,#1c1814 1.8deg,#2c2824 3.5deg);box-shadow:0 0 0 2px rgba(0,0,0,.1),0 24px 64px rgba(0,0,0,.25);animation:vspin 5s linear infinite;animation-play-state:paused;position:relative;}
-.vinyl-disc.spinning{animation-play-state:running;}
-@keyframes vspin{to{transform:rotate(360deg);}}
-.vinyl-label{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:78px;height:78px;border-radius:50%;background:radial-gradient(circle at 38% 38%,#d4b85a,#7a5818);display:flex;align-items:center;justify-content:center;overflow:hidden;}
-.vinyl-label img{width:100%;height:100%;object-fit:cover;border-radius:50%;}
-.vinyl-label.has-cover{width:128px;height:128px;transition:width .3s,height .3s;} /* embedded album art */
-.vinyl-label-icon{font-size:1.6rem;opacity:.5;}
-.vinyl-disc::after{content:'';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:8px;height:8px;border-radius:50%;background:var(--bg);z-index:1;}
+/* Album cover: large square, shown whole (no cropping). Slightly smaller
+   while paused, full size while playing. Height-aware so the controls
+   stay on screen in short windows. */
+.cover-art{
+  position:relative;flex-shrink:0;aspect-ratio:1/1;
+  width:clamp(180px,calc(var(--app-height,100vh) - 400px),320px);max-width:100%;
+  border-radius:14px;overflow:hidden;
+  background:linear-gradient(145deg,#dcc27a 0%,#a9853a 55%,#7a5818 100%);
+  box-shadow:0 14px 40px rgba(0,0,0,.18);
+  transform:scale(.9);
+  transition:transform .45s cubic-bezier(.2,.8,.2,1),box-shadow .45s;
+}
+.cover-art.playing{transform:scale(1);box-shadow:0 22px 60px rgba(0,0,0,.26);}
+.cover-art.has-img{background:#1c1810;}
+.cover-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;}
+.cover-art img[hidden]{display:none;}
+.cover-ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(3rem,9vw,5.5rem);color:rgba(255,255,255,.88);text-shadow:0 2px 12px rgba(0,0,0,.15);user-select:none;}
+.cover-art.has-img .cover-ph{display:none;}
 .track-meta{text-align:center;width:100%;}
 .track-title-big{font-family:'Instrument Sans',sans-serif;font-weight:600;font-size:1.5rem;color:var(--cream);margin-bottom:4px;line-height:1.3;white-space:nowrap;overflow:hidden;position:relative;}
 .track-title-big .marquee-inner{display:inline-block;white-space:nowrap;}
@@ -229,11 +238,9 @@ input[type="range"]#vol-bar:hover::-webkit-slider-thumb{background:var(--cream);
     overflow-y:auto;
   }
 
-  /* Smaller vinyl on mobile */
-  .vinyl-wrap{width:180px;height:180px;}
-  .vinyl-disc{width:180px;height:180px;}
-  .vinyl-label{width:64px;height:64px;}
-  .vinyl-label.has-cover{width:106px;height:106px;}
+  /* Cover nearly full width on mobile (24px side padding), but shrink on
+     short screens so title + controls fit without scrolling */
+  .cover-art{width:clamp(160px,calc(var(--app-height,100dvh) - 440px),100%);border-radius:12px;}
 
   /* Mobile track title: enable marquee, full width */
   .track-title-big{
@@ -323,17 +330,17 @@ input[type="range"]#vol-bar:hover::-webkit-slider-thumb{background:var(--cream);
     min-height:62px;
   }
   #mob-library.mob-active .mini-player{display:flex;}
+  /* Mini cover: small rounded square matching the big cover */
   .mini-disc{
-    width:40px;height:40px;border-radius:50%;flex-shrink:0;
-    background:repeating-conic-gradient(from 0deg,#2c2824 0deg,#1c1814 1.8deg,#2c2824 3.5deg);
-    box-shadow:0 2px 8px rgba(0,0,0,.2);
-    animation:vspin 5s linear infinite;animation-play-state:paused;
+    width:42px;height:42px;border-radius:8px;flex-shrink:0;
+    background:linear-gradient(145deg,#dcc27a 0%,#a9853a 55%,#7a5818 100%);
+    box-shadow:0 2px 8px rgba(0,0,0,.18);
     position:relative;display:flex;align-items:center;justify-content:center;
+    color:rgba(255,255,255,.9);font-size:1.1rem;
   }
-  .mini-disc.spinning{animation-play-state:running;}
-  .mini-disc.has-cover{background-size:cover;background-position:center;}
+  .mini-disc::after{content:'♪';}
+  .mini-disc.has-cover{background-color:#1c1810;background-size:contain;background-repeat:no-repeat;background-position:center;}
   .mini-disc.has-cover::after{display:none;}
-  .mini-disc::after{content:'';position:absolute;width:12px;height:12px;border-radius:50%;background:radial-gradient(circle at 38%,#d4b85a,#7a5818);}
   .mini-info{flex:1;min-width:0;}
   .mini-title{font-size:.88rem;font-weight:600;color:var(--cream);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .mini-title.idle{color:var(--muted);font-weight:400;}
@@ -525,12 +532,9 @@ input[type="range"]#vol-bar:hover::-webkit-slider-thumb{background:var(--cream);
   <!-- ══ DESKTOP PLAYER ══ -->
   <main class="player-main mob-active" id="player-main">
     <div class="now-playing">
-      <div class="vinyl-wrap">
-        <div class="vinyl-disc" id="vinyl-disc">
-          <div class="vinyl-label" id="vinyl-label">
-            <span class="vinyl-label-icon">♪</span>
-          </div>
-        </div>
+      <div class="cover-art" id="cover-art">
+        <div class="cover-ph">♪</div>
+        <img id="cover-img" alt="" hidden>
       </div>
       <div class="track-meta">
         <div class="track-title-big" id="now-title"><span class="marquee-inner">選擇一首歌</span></div>
@@ -1470,10 +1474,12 @@ function switchMobView(view){
     navPlayer.classList.add('active');
     navLibrary.classList.remove('active');
     // Re-measure marquee now that player is visible
-    if(currentIdx>=0 && allTracks[currentIdx]){
-      const name=displayTitle(allTracks[currentIdx]);
-      requestAnimationFrame(()=>setupMarquee('now-title',name));
-    }
+    // (read the track when the frame runs: a track change in between
+    //  must not be overwritten by the previous title)
+    requestAnimationFrame(()=>{
+      const t=allTracks[currentIdx];
+      if(t)setupMarquee('now-title',displayTitle(t));
+    });
   }else{
     player.classList.remove('mob-active');
     library.classList.add('mob-active');
@@ -1980,10 +1986,8 @@ function toggleRepeat(){
 function setPlaying(p){
   ['play-ico','mini-play-ico'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display=p?'none':'block';});
   ['pause-ico','mini-pause-ico'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display=p?'block':'none';});
-  const v=document.getElementById('vinyl-disc');
-  p?v.classList.add('spinning'):v.classList.remove('spinning');
-  const md=document.getElementById('mini-disc');
-  if(md){p?md.classList.add('spinning'):md.classList.remove('spinning');}
+  // cover grows to full size while playing, eases back when paused
+  document.getElementById('cover-art').classList.toggle('playing',p);
 }
 
 /* ══════════════════════════════════════════════════════════════════
@@ -2188,12 +2192,18 @@ function applyNowPlaying(t){
   if(mt){mt.textContent=title;mt.classList.remove('idle');}
   const mf=document.getElementById('mini-folder');
   if(mf)mf.textContent=artist||currentFolderName;
+  // Big cover: embedded art, else Drive's thumbnail, else the ♪ placeholder
   const art=cover?cover.url:t.thumbnailLink;
-  const label=document.getElementById('vinyl-label');
-  label.innerHTML=art
-    ?`<img src="${esc(art)}" alt="">`
-    :'<span class="vinyl-label-icon">♪</span>';
-  label.classList.toggle('has-cover',!!cover);
+  const box=document.getElementById('cover-art');
+  const img=document.getElementById('cover-img');
+  if(art){
+    if(img.getAttribute('src')!==art)img.src=art;
+    img.hidden=false;
+    img.onerror=()=>{img.hidden=true;box.classList.remove('has-img');}; // bad thumbnail → placeholder
+  }else{
+    img.removeAttribute('src');img.hidden=true;
+  }
+  box.classList.toggle('has-img',!!art);
   const md=document.getElementById('mini-disc');
   if(md){
     md.style.backgroundImage=cover?`url("${cover.url}")`:'';
