@@ -1199,6 +1199,12 @@ function blobToDataURL(b){
   });
 }
 const MAX_DATA_URL_BYTES=1536*1024; // bigger originals stay blob: only
+/* Every cover gets a slightly different pixel size (496–511 / 240–255).
+   Some phones' lock screens treat a new picture with the same width and
+   height as "unchanged" and keep the first cover forever; Chrome passes
+   sizes below 512 / 256 through untouched, so each song's picture now
+   differs in size from the previous one. */
+let _coverSerial=0;
 /* Draw + encode one size. OffscreenCanvas.convertToBlob encodes right away;
    <canvas>.toBlob waits for browser idle time (slow with the screen off). */
 async function encodeJpeg(bmp,w,h){
@@ -1239,10 +1245,10 @@ async function coverToImage(pic){
   try{
     bmp=await createImageBitmap(raw);
     const list=[];
-    for(const max of [512,256]){
-      const sc=Math.min(1,max/Math.max(bmp.width,bmp.height));
+    const vary=(_coverSerial++)%16;
+    for(const max of [511-vary,255-vary]){
+      const sc=max/Math.max(bmp.width,bmp.height); // small covers are scaled up too, so sizes always differ
       const w=Math.max(1,Math.round(bmp.width*sc)),h=Math.max(1,Math.round(bmp.height*sc));
-      if(list.length&&list[list.length-1].e.sizes===w+'x'+h)break; // small source: one size is enough
       let blob=null;
       try{blob=await encodeJpeg(bmp,w,h);}catch(_){}
       if(!blob||!blob.size)break;
@@ -1352,8 +1358,10 @@ function driveThumb(t,px){
 function lockScreenArtwork(track){
   const cover=coverOf(track);
   if(cover)return cover.art;
-  const th=driveThumb(track,512);
-  if(th)return [{src:th,sizes:'512x512'}];
+  // Neighbouring songs get different sizes (see _coverSerial above)
+  const px=511-Math.max(0,allTracks.indexOf(track))%16;
+  const th=driveThumb(track,px);
+  if(th)return [{src:th,sizes:px+'x'+px}];
   return ARTWORK;
 }
 function buildMediaMetadata(track){
@@ -1371,7 +1379,7 @@ let _msKey='',_msObj=null;
 function setSessionMetadata(track){
   const cover=coverOf(track);
   const key=[track.id,displayTitle(track),displayArtist(track),displayAlbum(track),currentFolderName,
-    cover?cover.url:(driveThumb(track,512)||'default')].join('\n');
+    cover?cover.url:(track.thumbnailLink||'default')].join('\n');
   if(key===_msKey&&_msObj&&navigator.mediaSession.metadata===_msObj)return;
   const md=buildMediaMetadata(track);
   navigator.mediaSession.metadata=md;
