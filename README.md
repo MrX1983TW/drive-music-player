@@ -6,6 +6,8 @@
 - Google OAuth 登入，讀取 Drive 內的音訊檔（MP3 / FLAC / WAV / OGG / M4A / AAC…）
 - 資料夾選擇、搜尋、拖曳排序（順序記在 localStorage）
 - 黑膠唱片動畫、跑馬燈標題、隨機 / 重複播放
+- **內嵌歌詞**：封面右下「詞」（或按 L）切換。讀 MP3 的 USLT / SYLT / TXXX、FLAC/OGG 的 LYRICS、M4A 的 ©lyr；
+  含 LRC 時間標記的會跟著播放亮起並捲動，點某句跳到該處；沒時間標記的整篇顯示
 - 行動版：底部導覽（播放器 / 音樂庫）、迷你播放列、左右滑動切歌
 - **背景播放 + 鎖定畫面控制**（MediaSession API）
 
