@@ -194,30 +194,60 @@ body{
   -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);transition:background .2s,color .2s;
 }
 .lyr-btn[hidden]{display:none;}
-/* Wide desktop: cover + controls on the left, a full-height lyrics column
-   on the right, in the page's own colours (lyrics no longer cover the art) */
+/* ── Immersive lyrics (desktop ≥ 900 px) ───────────────────────────
+   The whole player area turns into the lyrics: blurred, darkened cover
+   behind big white lines, and the player shrinks into a bottom bar. */
 .lyrics-side{display:none;}
-.player-main.lyrics-wide{gap:clamp(36px,4.5vw,80px);}
-.player-main.lyrics-wide .now-playing{flex:0 0 360px;}
-.player-main.lyrics-wide .lyrics-side{display:block;position:relative;flex:0 1 560px;min-width:320px;align-self:stretch;}
-.lyrics-view.side{background:none;-webkit-backdrop-filter:none;backdrop-filter:none;}
-/* First line starts level with the cover's top (--lyr-top, set by JS);
-   the top fade only appears once the lyrics have scrolled */
-.lyrics-view.side .lyr-scroll{
-  padding:var(--lyr-top,12vh) 12px 70vh;text-align:left;
-  -webkit-mask-image:linear-gradient(#000 0,#000 84%,transparent 100%);
-  mask-image:linear-gradient(#000 0,#000 84%,transparent 100%);
+.ctrl-btn.lyr-bar-btn{display:none;} /* beats the later .ctrl-btn{display:flex} */
+.player-main.immersive{padding:0;align-items:stretch;justify-content:stretch;}
+.player-main.immersive::before{display:none;}
+.player-main.immersive .swipe-hint{display:none;}
+.player-main.immersive .lyrics-side{display:block;position:absolute;inset:0;z-index:0;overflow:hidden;background:#211a10;}
+.lyr-bg{position:absolute;inset:-80px;background-size:cover;background-position:center;filter:blur(56px) saturate(1.3) brightness(.45);transform:scale(1.12);transition:background-image .6s;}
+.lyr-shade{position:absolute;inset:0;background:linear-gradient(rgba(0,0,0,.3),rgba(0,0,0,.18) 40%,rgba(0,0,0,.55));}
+.lyrics-view.immersive{inset:0 0 var(--bar-h,124px) 0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;}
+.lyrics-view.immersive .lyr-scroll{
+  padding:28vh max(48px,9%) 60vh;
+  -webkit-mask-image:linear-gradient(transparent 0,#000 13%,#000 84%,transparent 100%);
+  mask-image:linear-gradient(transparent 0,#000 13%,#000 84%,transparent 100%);
 }
-.lyrics-view.side .lyr-scroll.scrolled{
-  -webkit-mask-image:linear-gradient(transparent 0,#000 12%,#000 84%,transparent 100%);
-  mask-image:linear-gradient(transparent 0,#000 12%,#000 84%,transparent 100%);
+.lyrics-view.immersive .lyr-line{color:#fff;opacity:.26;font-size:clamp(1.45rem,2.3vw,2.15rem);font-weight:600;line-height:1.35;padding:11px 0;transition:opacity .35s,transform .35s;}
+.lyrics-view.immersive .lyr-line.gap{padding:0;min-height:1.1em;}
+.lyrics-view.immersive.synced .lyr-line:hover{opacity:.62;color:#fff;}
+.lyrics-view.immersive .lyr-line.on,.lyrics-view.immersive.synced .lyr-line.on:hover{color:#fff;opacity:1;font-weight:700;transform:scale(1.05);text-shadow:0 2px 18px rgba(0,0,0,.35);}
+.lyrics-view.immersive.plain .lyr-scroll{padding:9vh max(48px,9%) 10vh;}
+.lyrics-view.immersive.plain .lyr-line{opacity:.92;font-size:clamp(1.15rem,1.6vw,1.45rem);font-weight:500;padding:4px 0;}
+/* the player as a bottom bar: progress on top, then cover · title · controls · volume */
+.player-main.immersive .now-playing{
+  position:absolute;left:0;right:0;bottom:0;z-index:1;width:auto;max-width:none;height:auto;
+  display:grid;grid-template-columns:56px minmax(0,1fr) auto minmax(0,1fr);
+  grid-template-areas:"prog prog prog prog" "cover meta ctrl vol";
+  align-items:center;column-gap:16px;row-gap:8px;padding:10px 28px 16px;
 }
-.lyrics-view.side .lyr-line{color:var(--muted);font-size:1.2rem;line-height:1.5;padding:7px 0;transform-origin:left center;opacity:.75;}
-.lyrics-view.side .lyr-line.gap{padding:0;min-height:1em;}
-.lyrics-view.side.synced .lyr-line:hover{color:var(--cream);opacity:1;}
-.lyrics-view.side .lyr-line.on,.lyrics-view.side.synced .lyr-line.on:hover{color:var(--gold);opacity:1;font-weight:600;transform:scale(1.08);}
-.lyrics-view.side.plain .lyr-scroll{padding:var(--lyr-top,48px) 12px 48px;}
-.lyrics-view.side.plain .lyr-line{color:var(--cream);opacity:.9;font-size:1.08rem;padding:3px 0;}
+.player-main.immersive .cover-art{grid-area:cover;width:56px;border-radius:8px;transform:none;box-shadow:0 4px 14px rgba(0,0,0,.4);cursor:pointer;}
+.player-main.immersive .cover-ph{font-size:1.5rem;}
+.player-main.immersive .lyr-btn{display:none;}
+.player-main.immersive .track-meta{grid-area:meta;text-align:left;min-width:0;}
+.player-main.immersive .track-title-big{font-size:1rem;color:#fff;margin:0;}
+.player-main.immersive .track-artist{color:rgba(255,255,255,.66);font-size:.84rem;margin:2px 0 0;}
+.player-main.immersive .track-badge,.player-main.immersive .track-folder{display:none;}
+.player-main.immersive .progress-section:not(#mob-seek-section){grid-area:prog;display:grid;grid-template-columns:auto 1fr auto;align-items:center;column-gap:12px;}
+.player-main.immersive .prog-times{display:contents;color:rgba(255,255,255,.66);}
+.player-main.immersive #cur-time{order:0;}
+.player-main.immersive #seek-bar{order:1;}
+.player-main.immersive #dur-time{order:2;}
+.player-main.immersive .ctrl-row{grid-area:ctrl;gap:10px;}
+.player-main.immersive .ctrl-btn{color:rgba(255,255,255,.72);}
+.player-main.immersive .ctrl-btn:hover{color:#fff;}
+.player-main.immersive .ctrl-btn.on{color:var(--gold-dim);}
+.player-main.immersive .play-btn{width:46px;height:46px;background:#fff;color:#1c1810;}
+.player-main.immersive .ctrl-btn.lyr-bar-btn{display:flex;font-family:'Instrument Sans',sans-serif;font-weight:700;font-size:.9rem;color:var(--gold-dim);}
+.player-main.immersive .vol-row{grid-area:vol;justify-self:end;width:min(100%,200px);}
+.player-main.immersive .vol-icon{color:rgba(255,255,255,.66);}
+.player-main.immersive input[type="range"]#seek-bar::-webkit-slider-runnable-track,
+.player-main.immersive input[type="range"]#vol-bar::-webkit-slider-runnable-track{background:rgba(255,255,255,.25);}
+.player-main.immersive input[type="range"]#seek-bar::-webkit-slider-thumb,
+.player-main.immersive input[type="range"]#vol-bar::-webkit-slider-thumb{background:#fff;}
 .lyr-btn.has{color:#fff;background:rgba(0,0,0,.5);}
 .lyr-btn.on{background:var(--gold-dim);color:#1c1810;}
 .track-meta{text-align:center;width:100%;}
@@ -629,6 +659,7 @@ input[type="range"]#vol-bar:hover::-webkit-slider-thumb{background:var(--cream);
             <polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>
           </svg>
         </button>
+        <button class="ctrl-btn lyr-bar-btn" id="lyr-bar-btn" type="button" title="關閉歌詞（L / Esc）" aria-label="關閉歌詞">詞</button>
       </div>
       <div class="vol-row">
         <svg class="vol-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/></svg>
@@ -644,8 +675,10 @@ input[type="range"]#vol-bar:hover::-webkit-slider-thumb{background:var(--cream);
         <input type="range" id="seek-bar-m" min="0" max="100" value="0" step="0.1" oninput="seekAudio(this.value)">
       </div>
     </div>
-    <!-- Wide desktop: lyrics get their own column here (moved in by JS) -->
-    <section class="lyrics-side" id="lyrics-side" aria-label="歌詞" hidden></section>
+    <!-- Desktop: full-width immersive lyrics (the lyrics panel is moved in by JS) -->
+    <section class="lyrics-side" id="lyrics-side" aria-label="歌詞" hidden>
+      <div class="lyr-bg" id="lyr-bg"></div><div class="lyr-shade"></div>
+    </section>
     <!-- Swipe hint -->
     <div class="swipe-hint" id="swipe-hint">← 左滑下一首・右滑上一首 →</div>
   </main>
@@ -2454,6 +2487,7 @@ document.addEventListener('keydown',e=>{
     case 'KeyN':       nextTrack();break;
     case 'KeyP':       prevTrack();break;
     case 'KeyL':       toggleLyrics();break;
+    case 'Escape':     if(document.getElementById('player-main').classList.contains('immersive'))toggleLyrics();break;
   }
 });
 
@@ -2516,17 +2550,30 @@ function renderLyrics(lyr){
   });
   sc.appendChild(frag);
 }
-/* Wide windows (sidebar 290 px + cover column + lyrics column) show the
-   lyrics beside the cover; narrower ones and phones lay them over it. */
-const _lyrWideMQ=window.matchMedia('(min-width:1100px)');
+/* Desktop windows (≥ 900 px) show the lyrics full-width over a blurred
+   cover with the player as a bottom bar; narrower ones and phones lay
+   them over the cover square. */
+const _lyrWideMQ=window.matchMedia('(min-width:900px)');
 function placeLyrics(){ // → true if the panel moved (its scroll position is lost)
   const view=document.getElementById('lyrics-view');
   const wide=_lyrWideMQ.matches;
   const home=wide?document.getElementById('lyrics-side'):document.getElementById('cover-art');
-  view.classList.toggle('side',wide);
+  view.classList.toggle('immersive',wide);
   if(view.parentElement===home)return false;
   home.insertBefore(view,wide?null:document.getElementById('lyr-btn'));
   return true;
+}
+let _lyrBgArt=null;
+function setLyricsBackground(t){
+  const cover=coverOf(t);
+  const art=cover?cover.url:(t&&t.thumbnailLink)||'';
+  if(art===_lyrBgArt)return;
+  _lyrBgArt=art;
+  document.getElementById('lyr-bg').style.backgroundImage=art?`url("${art}")`:'';
+}
+function fitLyricsToBar(){ // lyrics end where the bottom bar starts
+  const np=document.querySelector('#player-main .now-playing');
+  document.getElementById('lyrics-side').style.setProperty('--bar-h',np.offsetHeight+'px');
 }
 function updateLyricsView(t){
   const btn=document.getElementById('lyr-btn');
@@ -2547,8 +2594,8 @@ function updateLyricsView(t){
   const wide=show&&_lyrWideMQ.matches;
   view.hidden=!show;
   document.getElementById('lyrics-side').hidden=!wide;
-  document.getElementById('player-main').classList.toggle('lyrics-wide',wide);
-  if(wide)alignLyricsTop();
+  document.getElementById('player-main').classList.toggle('immersive',wide);
+  if(wide){setLyricsBackground(t);fitLyricsToBar();}
   if(opening||(show&&moved))syncLyrics(true);
 }
 let _lyrResizeRaf=0;
@@ -2557,7 +2604,7 @@ window.addEventListener('resize',()=>{
   _lyrResizeRaf=requestAnimationFrame(()=>{
     _lyrResizeRaf=0;
     if(document.getElementById('lyrics-side').hidden)return;
-    alignLyricsTop();syncLyrics(true);
+    fitLyricsToBar();syncLyrics(true);
   });
 });
 _lyrWideMQ.addEventListener('change',()=>updateLyricsView(allTracks[currentIdx]||null));
@@ -2588,33 +2635,23 @@ function syncLyrics(force){
   if(el)el.classList.add('on');
   _lyrCur.idx=idx;
   if(!force&&Date.now()<_lyrHoldUntil)return;
-  // Over the cover: keep the line centred. Side column: hold it about a
-  // third of the way down (earlier lines stay above, like Apple Music).
-  const side=document.getElementById('lyrics-view').classList.contains('side');
-  const anchor=el?(side?sc.clientHeight*0.34:(sc.clientHeight-el.offsetHeight)/2):0;
+  // Over the cover: keep the line centred. Immersive: hold it where the
+  // first line starts (the top padding, ~28% down), earlier lines above.
+  const imm=document.getElementById('lyrics-view').classList.contains('immersive');
+  const anchor=el?(imm?parseFloat(getComputedStyle(sc).paddingTop)||0:(sc.clientHeight-el.offsetHeight)/2):0;
   const top=el?el.offsetTop-anchor:0;
   sc.scrollTo({top:Math.max(0,top),behavior:force?'auto':'smooth'});
-}
-/* Side column: first lyric line starts level with the top of the cover
-   (layout positions, so the paused cover's scale-down doesn't matter) */
-function alignLyricsTop(){
-  const sc=document.getElementById('lyr-scroll');
-  const cover=document.getElementById('cover-art');
-  const side=document.getElementById('lyrics-side');
-  if(side.hidden)return;
-  const pad=Math.max(16,cover.offsetTop-side.offsetTop);
-  sc.style.setProperty('--lyr-top',pad+'px');
 }
 document.getElementById('lyr-btn').addEventListener('click',e=>{
   e.stopPropagation();
   toggleLyrics();
 });
+document.getElementById('lyr-bar-btn').addEventListener('click',toggleLyrics);
 (()=>{
   const sc=document.getElementById('lyr-scroll');
   const hold=()=>{_lyrHoldUntil=Date.now()+4000;};
   sc.addEventListener('wheel',hold,{passive:true});
   sc.addEventListener('touchstart',hold,{passive:true});
-  sc.addEventListener('scroll',()=>sc.classList.toggle('scrolled',sc.scrollTop>8),{passive:true});
   sc.addEventListener('click',e=>{
     e.stopPropagation(); // not the cover's "where is the picture from" toast
     const line=e.target.closest('.lyr-line');
@@ -2633,6 +2670,8 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncLyrics
 /* Tap the big cover: say where the picture (and the lock-screen one) comes from */
 document.getElementById('cover-art').addEventListener('click',e=>{
   if(e.target.closest('#lyrics-view'))return;
+  // immersive lyrics: the small cover in the bottom bar closes them
+  if(document.getElementById('player-main').classList.contains('immersive')){toggleLyrics();return;}
   const t=allTracks[currentIdx];
   if(!t)return;
   const cover=coverOf(t),m=metaOf(t);
