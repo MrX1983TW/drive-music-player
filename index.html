@@ -194,6 +194,20 @@ body{
   -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);transition:background .2s,color .2s;
 }
 .lyr-btn[hidden]{display:none;}
+/* Wide desktop: cover + controls on the left, a full-height lyrics column
+   on the right, in the page's own colours (lyrics no longer cover the art) */
+.lyrics-side{display:none;}
+.player-main.lyrics-wide{gap:clamp(36px,4.5vw,80px);}
+.player-main.lyrics-wide .now-playing{flex:0 0 360px;}
+.player-main.lyrics-wide .lyrics-side{display:block;position:relative;flex:0 1 560px;min-width:320px;align-self:stretch;}
+.lyrics-view.side{background:none;-webkit-backdrop-filter:none;backdrop-filter:none;}
+.lyrics-view.side .lyr-scroll{padding:42vh 12px;text-align:left;}
+.lyrics-view.side .lyr-line{color:var(--muted);font-size:1.2rem;line-height:1.5;padding:7px 0;transform-origin:left center;opacity:.75;}
+.lyrics-view.side .lyr-line.gap{padding:0;min-height:1em;}
+.lyrics-view.side.synced .lyr-line:hover{color:var(--cream);opacity:1;}
+.lyrics-view.side .lyr-line.on,.lyrics-view.side.synced .lyr-line.on:hover{color:var(--gold);opacity:1;font-weight:600;transform:scale(1.08);}
+.lyrics-view.side.plain .lyr-scroll{padding:48px 12px;}
+.lyrics-view.side.plain .lyr-line{color:var(--cream);opacity:.9;font-size:1.08rem;padding:3px 0;}
 .lyr-btn.has{color:#fff;background:rgba(0,0,0,.5);}
 .lyr-btn.on{background:var(--gold-dim);color:#1c1810;}
 .track-meta{text-align:center;width:100%;}
@@ -620,6 +634,8 @@ input[type="range"]#vol-bar:hover::-webkit-slider-thumb{background:var(--cream);
         <input type="range" id="seek-bar-m" min="0" max="100" value="0" step="0.1" oninput="seekAudio(this.value)">
       </div>
     </div>
+    <!-- Wide desktop: lyrics get their own column here (moved in by JS) -->
+    <section class="lyrics-side" id="lyrics-side" aria-label="歌詞" hidden></section>
     <!-- Swipe hint -->
     <div class="swipe-hint" id="swipe-hint">← 左滑下一首・右滑上一首 →</div>
   </main>
@@ -2490,9 +2506,22 @@ function renderLyrics(lyr){
   });
   sc.appendChild(frag);
 }
+/* Wide windows (sidebar 290 px + cover column + lyrics column) show the
+   lyrics beside the cover; narrower ones and phones lay them over it. */
+const _lyrWideMQ=window.matchMedia('(min-width:1100px)');
+function placeLyrics(){ // → true if the panel moved (its scroll position is lost)
+  const view=document.getElementById('lyrics-view');
+  const wide=_lyrWideMQ.matches;
+  const home=wide?document.getElementById('lyrics-side'):document.getElementById('cover-art');
+  view.classList.toggle('side',wide);
+  if(view.parentElement===home)return false;
+  home.insertBefore(view,wide?null:document.getElementById('lyr-btn'));
+  return true;
+}
 function updateLyricsView(t){
   const btn=document.getElementById('lyr-btn');
   const view=document.getElementById('lyrics-view');
+  const moved=placeLyrics();
   const lyr=lyricsOf(t);
   const id=t?t.id:null;
   if(_lyrCur.id!==id||_lyrCur.obj!==lyr){
@@ -2505,9 +2534,13 @@ function updateLyricsView(t){
   btn.classList.toggle('on',show);
   btn.setAttribute('aria-pressed',show?'true':'false');
   const opening=show&&view.hidden;
+  const wide=show&&_lyrWideMQ.matches;
   view.hidden=!show;
-  if(opening)syncLyrics(true);
+  document.getElementById('lyrics-side').hidden=!wide;
+  document.getElementById('player-main').classList.toggle('lyrics-wide',wide);
+  if(opening||(show&&moved))syncLyrics(true);
 }
+_lyrWideMQ.addEventListener('change',()=>updateLyricsView(allTracks[currentIdx]||null));
 function toggleLyrics(){
   const t=allTracks[currentIdx];
   if(!t)return;
