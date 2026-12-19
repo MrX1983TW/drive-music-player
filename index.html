@@ -201,12 +201,22 @@ body{
 .player-main.lyrics-wide .now-playing{flex:0 0 360px;}
 .player-main.lyrics-wide .lyrics-side{display:block;position:relative;flex:0 1 560px;min-width:320px;align-self:stretch;}
 .lyrics-view.side{background:none;-webkit-backdrop-filter:none;backdrop-filter:none;}
-.lyrics-view.side .lyr-scroll{padding:42vh 12px;text-align:left;}
+/* First line starts level with the cover's top (--lyr-top, set by JS);
+   the top fade only appears once the lyrics have scrolled */
+.lyrics-view.side .lyr-scroll{
+  padding:var(--lyr-top,12vh) 12px 70vh;text-align:left;
+  -webkit-mask-image:linear-gradient(#000 0,#000 84%,transparent 100%);
+  mask-image:linear-gradient(#000 0,#000 84%,transparent 100%);
+}
+.lyrics-view.side .lyr-scroll.scrolled{
+  -webkit-mask-image:linear-gradient(transparent 0,#000 12%,#000 84%,transparent 100%);
+  mask-image:linear-gradient(transparent 0,#000 12%,#000 84%,transparent 100%);
+}
 .lyrics-view.side .lyr-line{color:var(--muted);font-size:1.2rem;line-height:1.5;padding:7px 0;transform-origin:left center;opacity:.75;}
 .lyrics-view.side .lyr-line.gap{padding:0;min-height:1em;}
 .lyrics-view.side.synced .lyr-line:hover{color:var(--cream);opacity:1;}
 .lyrics-view.side .lyr-line.on,.lyrics-view.side.synced .lyr-line.on:hover{color:var(--gold);opacity:1;font-weight:600;transform:scale(1.08);}
-.lyrics-view.side.plain .lyr-scroll{padding:48px 12px;}
+.lyrics-view.side.plain .lyr-scroll{padding:var(--lyr-top,48px) 12px 48px;}
 .lyrics-view.side.plain .lyr-line{color:var(--cream);opacity:.9;font-size:1.08rem;padding:3px 0;}
 .lyr-btn.has{color:#fff;background:rgba(0,0,0,.5);}
 .lyr-btn.on{background:var(--gold-dim);color:#1c1810;}
@@ -2538,8 +2548,18 @@ function updateLyricsView(t){
   view.hidden=!show;
   document.getElementById('lyrics-side').hidden=!wide;
   document.getElementById('player-main').classList.toggle('lyrics-wide',wide);
+  if(wide)alignLyricsTop();
   if(opening||(show&&moved))syncLyrics(true);
 }
+let _lyrResizeRaf=0;
+window.addEventListener('resize',()=>{
+  if(_lyrResizeRaf)return;
+  _lyrResizeRaf=requestAnimationFrame(()=>{
+    _lyrResizeRaf=0;
+    if(document.getElementById('lyrics-side').hidden)return;
+    alignLyricsTop();syncLyrics(true);
+  });
+});
 _lyrWideMQ.addEventListener('change',()=>updateLyricsView(allTracks[currentIdx]||null));
 function toggleLyrics(){
   const t=allTracks[currentIdx];
@@ -2568,8 +2588,22 @@ function syncLyrics(force){
   if(el)el.classList.add('on');
   _lyrCur.idx=idx;
   if(!force&&Date.now()<_lyrHoldUntil)return;
-  const top=el?el.offsetTop-(sc.clientHeight-el.offsetHeight)/2:0;
+  // Over the cover: keep the line centred. Side column: hold it about a
+  // third of the way down (earlier lines stay above, like Apple Music).
+  const side=document.getElementById('lyrics-view').classList.contains('side');
+  const anchor=el?(side?sc.clientHeight*0.34:(sc.clientHeight-el.offsetHeight)/2):0;
+  const top=el?el.offsetTop-anchor:0;
   sc.scrollTo({top:Math.max(0,top),behavior:force?'auto':'smooth'});
+}
+/* Side column: first lyric line starts level with the top of the cover
+   (layout positions, so the paused cover's scale-down doesn't matter) */
+function alignLyricsTop(){
+  const sc=document.getElementById('lyr-scroll');
+  const cover=document.getElementById('cover-art');
+  const side=document.getElementById('lyrics-side');
+  if(side.hidden)return;
+  const pad=Math.max(16,cover.offsetTop-side.offsetTop);
+  sc.style.setProperty('--lyr-top',pad+'px');
 }
 document.getElementById('lyr-btn').addEventListener('click',e=>{
   e.stopPropagation();
@@ -2580,6 +2614,7 @@ document.getElementById('lyr-btn').addEventListener('click',e=>{
   const hold=()=>{_lyrHoldUntil=Date.now()+4000;};
   sc.addEventListener('wheel',hold,{passive:true});
   sc.addEventListener('touchstart',hold,{passive:true});
+  sc.addEventListener('scroll',()=>sc.classList.toggle('scrolled',sc.scrollTop>8),{passive:true});
   sc.addEventListener('click',e=>{
     e.stopPropagation(); // not the cover's "where is the picture from" toast
     const line=e.target.closest('.lyr-line');
