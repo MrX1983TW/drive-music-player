@@ -1695,9 +1695,13 @@ function silentRefresh(){ // banner tap = user gesture, so the popup is allowed
   _tokenReqInFlight=true;
   tokenClient.requestAccessToken({prompt:''});
 }
+/* The name comes from Drive's own "about" endpoint: the token only has the
+   drive.readonly scope, so the userinfo endpoint answers 401 every time,
+   and apiFetch would then show the "登入已過期" banner right after login. */
 async function fetchUserInfo(){
   try{
-    const r=await apiFetch('https://www.googleapis.com/oauth2/v1/userinfo');
+    const a=await apiFetch('https://www.googleapis.com/drive/v3/about?fields=user(displayName)');
+    const r={name:(a&&a.user&&a.user.displayName)||''};
     const initial=(r.name||'U')[0].toUpperCase();
     ['user-av','mob-user-av','mob-user-big-av'].forEach(id=>{
       const el=document.getElementById(id);if(el)el.textContent=initial;
