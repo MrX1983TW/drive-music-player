@@ -254,6 +254,12 @@ body{
 .lyrics-view.immersive.plain .lyr-line{opacity:.9;filter:none;transform:none;font-size:clamp(1.25rem,1.8vw,1.7rem);font-weight:700;padding:5px 14px;}
 .lyr-btn.has{color:#fff;background:rgba(0,0,0,.5);}
 .lyr-btn.on{background:var(--gold-dim);color:#1c1810;}
+/* phones: the 詞 button sits in the lyrics header (shown by the mobile rules) */
+.lyr-close-m{
+  display:none;width:36px;height:36px;border-radius:50%;border:none;cursor:pointer;
+  background:var(--gold-dim);color:#1c1810;font-family:'Instrument Sans',sans-serif;font-size:.9rem;font-weight:700;
+  align-items:center;justify-content:center;
+}
 .track-meta{text-align:center;width:100%;}
 .track-title-big{font-family:'Instrument Sans',sans-serif;font-weight:600;font-size:1.5rem;color:var(--cream);margin-bottom:4px;line-height:1.3;white-space:nowrap;overflow:hidden;position:relative;}
 .track-title-big .marquee-inner{display:inline-block;white-space:nowrap;}
@@ -511,6 +517,53 @@ input[type="range"]#vol-bar:hover::-webkit-slider-thumb{background:var(--cream);
   input[type="range"]#seek-bar-m::-webkit-slider-runnable-track{height:4px;}
   input[type="range"]#seek-bar-m::-webkit-slider-thumb{width:18px;height:18px;margin-top:-7px;}
 
+  /* ── Apple Music–style lyrics on phones ──────────────────────────
+     Whole player turns into the blurred cover; a small artwork + title
+     header on top, big lyrics in the middle, seek bar + controls below.
+     .now-playing dissolves (display:contents) so its parts sit in the
+     player's grid next to the lyrics column. */
+  .player-main.mob-active.immersive{
+    display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+    grid-template-rows:auto minmax(0,1fr) auto auto;
+    grid-template-areas:"cover meta close" "lyr lyr lyr" "seek seek seek" "ctrl ctrl ctrl";
+    gap:0 12px;align-items:center;
+    padding:calc(14px + var(--sat)) 20px 8px;
+  }
+  .player-main.immersive .now-playing{display:contents;}
+  .player-main.immersive .cover-art,
+  .player-main.immersive .track-meta,
+  .player-main.immersive #mob-seek-section,
+  .player-main.immersive .ctrl-row,
+  .player-main.immersive .lyr-close-m{position:relative;z-index:1;}
+  .player-main.immersive .cover-art,
+  .player-main.immersive .cover-art.playing{grid-area:cover;width:52px;transform:none;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.35);}
+  .player-main.immersive .cover-ph{font-size:1.3rem;}
+  .player-main.immersive .lyr-btn{display:none;}
+  .player-main.immersive .track-meta{grid-area:meta;text-align:left;min-width:0;}
+  .player-main.immersive .track-title-big{font-size:1.02rem;margin-bottom:1px;}
+  .player-main.immersive .track-artist{font-size:.84rem;margin:0;}
+  .player-main.immersive .lyr-close-m{display:flex;grid-area:close;}
+  .player-main.immersive .lyrics-col{grid-area:lyr;align-self:stretch;min-width:0;max-width:none;height:100%;margin:8px -12px 0 -6px;}
+  .lyrics-view.immersive .lyr-scroll{
+    padding:15vh 18px 55vh 14px;
+    -webkit-mask-image:linear-gradient(transparent 0,#000 9%,#000 82%,transparent 100%);
+    mask-image:linear-gradient(transparent 0,#000 9%,#000 82%,transparent 100%);
+  }
+  .lyrics-view.immersive .lyr-line{font-size:clamp(1.45rem,7.2vw,2.05rem);padding:9px 12px;margin:1px 0 1px -12px;border-radius:12px;}
+  .lyrics-view.immersive .lyr-line.gap{padding:0 12px;}
+  .lyrics-view.immersive .lyr-line.gap.on{padding:9px 12px;}
+  .lyrics-view.immersive.synced .lyr-line:hover{background:none;opacity:.34;filter:blur(var(--blur,0px));} /* no sticky hover on touch */
+  .lyrics-view.immersive.synced .lyr-line:active{background:rgba(255,255,255,.1);}
+  .lyrics-view.immersive.browsing .lyr-line:hover{filter:none;opacity:.6;}
+  .lyrics-view.immersive .lyr-line.on:hover{opacity:1;filter:none;}
+  .lyrics-view.immersive.plain .lyr-scroll{padding:18px 18px 16vh 14px;}
+  .lyrics-view.immersive.plain .lyr-line{font-size:1.3rem;padding:4px 12px;}
+  .player-main.immersive #mob-seek-section{grid-area:seek;margin-top:6px;}
+  .player-main.immersive input[type="range"]#seek-bar-m::-webkit-slider-runnable-track{background:rgba(255,255,255,.25);}
+  .player-main.immersive input[type="range"]#seek-bar-m::-webkit-slider-thumb{background:#fff;}
+  .player-main.immersive .ctrl-row{grid-area:ctrl;justify-self:center;margin-top:2px;}
+  .player-main.immersive .lyr-shade{background:linear-gradient(180deg,rgba(0,0,0,.3),rgba(0,0,0,.1) 30%,rgba(0,0,0,.12) 70%,rgba(0,0,0,.38));}
+
 }/* end @media mobile */
 
 /* Hide mobile elements on desktop (.swipe-hint is hidden via opacity on
@@ -684,6 +737,7 @@ input[type="range"]#vol-bar:hover::-webkit-slider-thumb{background:var(--cream);
       <div class="lyr-bg" id="lyr-bg"></div><div class="lyr-shade"></div>
     </div>
     <section class="lyrics-col" id="lyrics-col" aria-label="歌詞" hidden></section>
+    <button class="lyr-close-m" id="lyr-close-m" type="button" aria-label="關閉歌詞" title="關閉歌詞">詞</button>
     <!-- Swipe hint -->
     <div class="swipe-hint" id="swipe-hint">← 左滑下一首・右滑上一首 →</div>
   </main>
@@ -2562,16 +2616,20 @@ function renderLyrics(lyr){
 }
 /* Desktop windows (≥ 1200 px: sidebar + player + a lyrics column wide
    enough for big lines) get the Apple Music–style view: blurred cover
-   backdrop, player on the left, lyrics on the right; narrower ones and
-   phones lay the lyrics over the cover square. */
+   backdrop, player on the left, lyrics on the right; phones get it full
+   screen (below); in-between windows lay the lyrics over the cover square. */
 const _lyrWideMQ=window.matchMedia('(min-width:1200px)');
+// Phones (the mobile layout) get the same look, full screen: small artwork
+// header on top, lyrics in the middle, seek bar + controls at the bottom.
+const _lyrPhoneMQ=window.matchMedia('(max-width:640px)');
+function lyrImmersive(){return _lyrWideMQ.matches||_lyrPhoneMQ.matches;}
 function placeLyrics(){ // → true if the panel moved (its scroll position is lost)
   const view=document.getElementById('lyrics-view');
-  const wide=_lyrWideMQ.matches;
-  const home=wide?document.getElementById('lyrics-col'):document.getElementById('cover-art');
-  view.classList.toggle('immersive',wide);
+  const imm=lyrImmersive();
+  const home=imm?document.getElementById('lyrics-col'):document.getElementById('cover-art');
+  view.classList.toggle('immersive',imm);
   if(view.parentElement===home)return false;
-  home.insertBefore(view,wide?null:document.getElementById('lyr-btn'));
+  home.insertBefore(view,imm?null:document.getElementById('lyr-btn'));
   return true;
 }
 let _lyrBgArt=null;
@@ -2598,7 +2656,7 @@ function updateLyricsView(t){
   btn.classList.toggle('on',show);
   btn.setAttribute('aria-pressed',show?'true':'false');
   const opening=show&&view.hidden;
-  const wide=show&&_lyrWideMQ.matches;
+  const wide=show&&lyrImmersive();
   view.hidden=!show;
   document.getElementById('lyrics-side').hidden=!wide;
   document.getElementById('lyrics-col').hidden=!wide;
@@ -2616,6 +2674,7 @@ window.addEventListener('resize',()=>{
   });
 });
 _lyrWideMQ.addEventListener('change',()=>updateLyricsView(allTracks[currentIdx]||null));
+_lyrPhoneMQ.addEventListener('change',()=>updateLyricsView(allTracks[currentIdx]||null));
 function toggleLyrics(){
   const t=allTracks[currentIdx];
   if(!t)return;
@@ -2662,6 +2721,7 @@ document.getElementById('lyr-btn').addEventListener('click',e=>{
   e.stopPropagation();
   toggleLyrics();
 });
+document.getElementById('lyr-close-m').addEventListener('click',toggleLyrics);
 (()=>{
   const sc=document.getElementById('lyr-scroll');
   const view=document.getElementById('lyrics-view');
@@ -2699,6 +2759,8 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncLyrics
 /* Tap the big cover: say where the picture (and the lock-screen one) comes from */
 document.getElementById('cover-art').addEventListener('click',e=>{
   if(e.target.closest('#lyrics-view'))return;
+  // phone lyrics view: the small artwork in the header goes back to the cover
+  if(_lyrPhoneMQ.matches&&document.getElementById('player-main').classList.contains('immersive')){toggleLyrics();return;}
   const t=allTracks[currentIdx];
   if(!t)return;
   const cover=coverOf(t),m=metaOf(t);
