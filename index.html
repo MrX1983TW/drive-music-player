@@ -226,10 +226,16 @@ body{
 .player-main.immersive .lyrics-col{display:block;position:relative;z-index:1;flex:1 1 0;min-width:380px;max-width:760px;align-self:stretch;}
 .lyrics-view.immersive{inset:0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;}
 .lyrics-view.immersive .lyr-scroll{
-  padding:24vh 24px 62vh 14px;text-align:left;
+  padding:24vh 24px 0 14px;text-align:left;
   -webkit-mask-image:linear-gradient(transparent 0,#000 11%,#000 80%,transparent 100%);
   mask-image:linear-gradient(transparent 0,#000 11%,#000 80%,transparent 100%);
 }
+/* room below the last line so it can still scroll up to the reading spot.
+   A spacer inside the content, not padding: padding taller than the panel
+   (short phone screens) stretches the scroll box over the controls and the
+   invisible part swallows their taps. */
+.lyrics-view.immersive.synced .lyr-scroll::after{content:'';display:block;height:76vh;}
+.player-main.immersive .lyrics-col{overflow:hidden;}
 .lyrics-view.immersive .lyr-line{
   color:#fff;opacity:.34;font-size:clamp(1.55rem,2.45vw,2.75rem);font-weight:800;line-height:1.2;letter-spacing:-.01em;
   padding:13px 14px;margin:2px 0 2px -14px;border-radius:14px;transform:scale(.96);transform-origin:left center;
@@ -545,10 +551,11 @@ input[type="range"]#vol-bar:hover::-webkit-slider-thumb{background:var(--cream);
   .player-main.immersive .lyr-close-m{display:flex;grid-area:close;}
   .player-main.immersive .lyrics-col{grid-area:lyr;align-self:stretch;min-width:0;max-width:none;height:100%;margin:8px -12px 0 -6px;}
   .lyrics-view.immersive .lyr-scroll{
-    padding:15vh 18px 55vh 14px;
+    padding:15vh 18px 0 14px;
     -webkit-mask-image:linear-gradient(transparent 0,#000 9%,#000 82%,transparent 100%);
     mask-image:linear-gradient(transparent 0,#000 9%,#000 82%,transparent 100%);
   }
+  .lyrics-view.immersive.synced .lyr-scroll::after{height:55vh;}
   .lyrics-view.immersive .lyr-line{font-size:clamp(1.45rem,7.2vw,2.05rem);padding:9px 12px;margin:1px 0 1px -12px;border-radius:12px;}
   .lyrics-view.immersive .lyr-line.gap{padding:0 12px;}
   .lyrics-view.immersive .lyr-line.gap.on{padding:9px 12px;}
